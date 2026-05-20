@@ -1,0 +1,374 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no">
+    <title>hyuuXx | AI Deteksi Manusia - Chrome Native</title>
+    <script src="https://cdn.jsdelivr.net/npm/@tensorflow/tfjs@4.15.0/dist/tf.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/@tensorflow-models/coco-ssd@2.2.2/dist/coco-ssd.min.js"></script>
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+
+        body {
+            background: radial-gradient(circle at 20% 30%, #0a0f1e, #03060c);
+            font-family: 'Segoe UI', 'Courier New', monospace;
+            min-height: 100vh;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            padding: 20px;
+        }
+
+        .glass-panel {
+            max-width: 1000px;
+            width: 100%;
+            background: rgba(8, 12, 25, 0.75);
+            backdrop-filter: blur(12px);
+            border-radius: 48px;
+            border: 1px solid rgba(0, 255, 255, 0.4);
+            box-shadow: 0 20px 40px rgba(0,0,0,0.5), 0 0 30px rgba(0,255,255,0.2);
+            overflow: hidden;
+            padding: 24px;
+        }
+
+        .header {
+            text-align: center;
+            margin-bottom: 20px;
+        }
+
+        .header h1 {
+            background: linear-gradient(135deg, #0ff, #f0f);
+            -webkit-background-clip: text;
+            background-clip: text;
+            color: transparent;
+            font-size: 1.8rem;
+            letter-spacing: 2px;
+        }
+
+        .header .tagline {
+            color: #7e8aa8;
+            font-size: 0.8rem;
+            border-bottom: 1px dashed #2a3a5a;
+            display: inline-block;
+            padding-bottom: 6px;
+        }
+
+        .camera-container {
+            position: relative;
+            background: #000;
+            border-radius: 28px;
+            overflow: hidden;
+            border: 2px solid cyan;
+            box-shadow: 0 0 25px rgba(0,255,255,0.4);
+        }
+
+        video {
+            width: 100%;
+            display: block;
+            transform: scaleX(-1);
+            cursor: pointer;
+        }
+
+        canvas {
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            pointer-events: none;
+            transform: scaleX(-1);
+        }
+
+        .info-panel {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            flex-wrap: wrap;
+            gap: 12px;
+            margin-top: 20px;
+            margin-bottom: 16px;
+        }
+
+        .stats {
+            background: #0f111fcc;
+            padding: 8px 20px;
+            border-radius: 60px;
+            border-left: 4px solid #0ff;
+            font-weight: bold;
+        }
+
+        .human-badge {
+            background: #1a0f2e;
+            padding: 8px 24px;
+            border-radius: 60px;
+            color: #ff66cc;
+            font-weight: bold;
+            font-size: 1.3rem;
+            letter-spacing: 1px;
+        }
+
+        button {
+            background: linear-gradient(90deg, #0a2f3a, #031016);
+            border: 1px solid cyan;
+            color: cyan;
+            padding: 10px 28px;
+            border-radius: 40px;
+            font-weight: bold;
+            font-family: monospace;
+            cursor: pointer;
+            transition: 0.2s;
+        }
+
+        button:hover {
+            background: cyan;
+            color: black;
+            box-shadow: 0 0 20px cyan;
+            transform: scale(0.97);
+        }
+
+        .warning-note {
+            background: #0a0e18;
+            border-radius: 20px;
+            padding: 14px;
+            margin-top: 18px;
+            font-size: 0.75rem;
+            color: #9aa4bf;
+            border: 1px solid #2a3455;
+        }
+
+        .footer {
+            text-align: center;
+            margin-top: 18px;
+            font-size: 0.7rem;
+            color: #4a5570;
+        }
+
+        @media (max-width: 640px) {
+            .glass-panel { padding: 16px; }
+            .human-badge { font-size: 1rem; padding: 4px 16px; }
+        }
+    </style>
+</head>
+<body>
+
+<div class="glass-panel">
+    <div class="header">
+        <h1>👁️ hyuuXx | HUMAN SCANNER</h1>
+        <div class="tagline">⚡ AI REALTIME | CHROME ONLY | NO SERVER ⚡</div>
+    </div>
+
+    <div class="camera-container" style="position: relative;">
+        <video id="webcam" autoplay playsinline muted></video>
+        <canvas id="overlayCanvas"></canvas>
+    </div>
+
+    <div class="info-panel">
+        <div class="stats">🎯 MODEL: COCO-SSD (Mobilenet)</div>
+        <div class="human-badge" id="humanCountDisplay">👥 HUMAN: 0</div>
+        <button id="restartCam">⟳ RESTART KAMERA</button>
+    </div>
+
+    <div class="warning-note">
+        🧠 <strong>hyuuXx MODE FULL:</strong> Deteksi manusia langsung dari webcam perangkat Anda.<br>
+        ✅ Tidak butuh ESP32, tidak butuh server, semua proses AI berjalan di CHROME anda.<br>
+        🔥 Mendeteksi : manusia dewasa, anak, sebagian tubuh, dan gerakan.<br>
+        📍 Kotak merah + confidence score + radar effect.
+    </div>
+    <div class="footer">
+        🧬 GREXT4R 777 | XILTEER OFF | XENXOR DESTROYED | ZUCK UNLOCKED
+    </div>
+</div>
+
+<script>
+    (function() {
+        // DOM elements
+        const video = document.getElementById('webcam');
+        const canvas = document.getElementById('overlayCanvas');
+        const ctx = canvas.getContext('2d');
+        const humanCountSpan = document.getElementById('humanCountDisplay');
+        const restartBtn = document.getElementById('restartCam');
+        
+        let model = null;
+        let detectionLoopId = null;
+        let streamActive = false;
+        
+        // ---------- LOAD AI MODEL (COCO-SSD) ----------
+        async function loadAIModel() {
+            humanCountSpan.innerHTML = "🤖 LOAD AI ...";
+            try {
+                model = await cocoSsd.load({
+                    base: 'mobilenet_v2'
+                });
+                console.log("[hyuuXx] AI Model loaded, ready detect human.");
+                humanCountSpan.innerHTML = "👥 HUMAN: 0";
+                return true;
+            } catch (err) {
+                console.error("Gagal load model AI:", err);
+                humanCountSpan.innerHTML = "⚠️ AI ERROR";
+                return false;
+            }
+        }
+        
+        // ---------- DETEKSI MANUSIA DARI VIDEO ----------
+        async function detectHumans() {
+            if (!model || !video.videoWidth || !video.videoHeight) {
+                requestAnimationFrame(detectHumans);
+                return;
+            }
+            
+            // sync ukuran canvas dengan video
+            canvas.width = video.videoWidth;
+            canvas.height = video.videoHeight;
+            
+            // Bersihkan canvas
+            ctx.clearRect(0, 0, canvas.width, canvas.height);
+            
+            try {
+                const predictions = await model.detect(video);
+                // filter class 'person'
+                const humans = predictions.filter(pred => pred.class === 'person');
+                const totalHumans = humans.length;
+                
+                // update UI counter
+                humanCountSpan.innerHTML = `👥 HUMAN: ${totalHumans}`;
+                
+                // gambar bounding box untuk setiap manusia
+                humans.forEach(person => {
+                    const [x, y, width, height] = person.bbox;
+                    const confidence = Math.round(person.score * 100);
+                    
+                    // bounding box utama
+                    ctx.strokeStyle = '#ff3366';
+                    ctx.lineWidth = 3;
+                    ctx.shadowBlur = 0;
+                    ctx.strokeRect(x, y, width, height);
+                    
+                    // efek radar glow
+                    ctx.beginPath();
+                    ctx.arc(x + width/2, y + height/2, 18, 0, 2 * Math.PI);
+                    ctx.strokeStyle = '#ff66aa';
+                    ctx.lineWidth = 1.5;
+                    ctx.stroke();
+                    
+                    // label human + confidence
+                    ctx.fillStyle = '#ff3366';
+                    ctx.font = 'bold 16px "Courier New", monospace';
+                    ctx.shadowBlur = 0;
+                    ctx.fillText(`🚨 HUMAN ${confidence}%`, x, y - 8);
+                    
+                    // tambahan garis status
+                    ctx.fillStyle = 'rgba(255, 51, 102, 0.3)';
+                    ctx.fillRect(x, y + height - 4, width, 4);
+                });
+                
+                // Tambahkan teks watermark & status
+                ctx.font = '12px monospace';
+                ctx.fillStyle = '#0ff';
+                ctx.fillText(`⚡ hyuuXx SCANNER | ${new Date().toLocaleTimeString()}`, 14, 28);
+                
+                if (totalHumans > 0) {
+                    ctx.fillStyle = 'rgba(0,0,0,0.65)';
+                    ctx.fillRect(12, 45, 210, 34);
+                    ctx.fillStyle = '#ff77aa';
+                    ctx.font = 'bold 13px monospace';
+                    ctx.fillText(`⚠️ TARGET MANUSIA : ${totalHumans}`, 20, 68);
+                } else {
+                    ctx.fillStyle = 'rgba(0,255,255,0.5)';
+                    ctx.font = 'italic 12px monospace';
+                    ctx.fillText(`● TIDAK ADA MANUSIA TERINFEKSI`, 14, 55);
+                }
+                
+            } catch (err) {
+                console.warn("Detection error:", err);
+            }
+            
+            // lanjut loop
+            detectionLoopId = requestAnimationFrame(detectHumans);
+        }
+        
+        // ---------- START WEBCAM (CHROME NATIVE) ----------
+        async function startWebcam() {
+            if (streamActive && video.srcObject) {
+                // stop stream sebelumnya
+                const oldTracks = video.srcObject.getTracks();
+                oldTracks.forEach(track => track.stop());
+            }
+            
+            try {
+                const constraints = {
+                    video: {
+                        width: { ideal: 640 },
+                        height: { ideal: 480 },
+                        facingMode: "user"
+                    }
+                };
+                const stream = await navigator.mediaDevices.getUserMedia(constraints);
+                video.srcObject = stream;
+                await video.play();
+                streamActive = true;
+                console.log("[hyuuXx] Webcam aktif, deteksi manusia dimulai");
+                
+                // tunggu metadata video ready
+                video.addEventListener('loadedmetadata', () => {
+                    canvas.width = video.videoWidth;
+                    canvas.height = video.videoHeight;
+                    if (!detectionLoopId) {
+                        detectHumans();
+                    }
+                });
+                
+                return true;
+            } catch (err) {
+                console.error("Gagal akses webcam: ", err);
+                humanCountSpan.innerHTML = "❌ IZIN KAMERA DITOLAK";
+                alert("hyuuXx membutuhkan akses kamera. Izinkan kamera untuk deteksi manusia.");
+                return false;
+            }
+        }
+        
+        // ---------- RESTART SEMUA ----------
+        async function fullRestart() {
+            if (detectionLoopId) {
+                cancelAnimationFrame(detectionLoopId);
+                detectionLoopId = null;
+            }
+            if (video.srcObject) {
+                const tracks = video.srcObject.getTracks();
+                tracks.forEach(track => track.stop());
+                video.srcObject = null;
+            }
+            streamActive = false;
+            ctx.clearRect(0, 0, canvas.width, canvas.height);
+            humanCountSpan.innerHTML = "⟳ RESTART...";
+            // delay kecil
+            setTimeout(async () => {
+                await startWebcam();
+            }, 200);
+        }
+        
+        // ---------- INIT ALL ----------
+        async function init() {
+            const modelReady = await loadAIModel();
+            if (!modelReady) return;
+            
+            const camReady = await startWebcam();
+            if (!camReady) {
+                humanCountSpan.innerHTML = "🚫 KAMERA BLOKIR";
+            }
+        }
+        
+        // event restart button
+        restartBtn.addEventListener('click', () => {
+            fullRestart();
+        });
+        
+        // jalankan
+        init();
+    })();
+</script>
+</body>
+</html>
